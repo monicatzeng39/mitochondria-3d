@@ -1,0 +1,649 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>粒線體 3D 模擬 + Gemini AI</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background: radial-gradient(circle at center, #1a1a2e 0%, #000000 100%);
+            font-family: 'Segoe UI', 'Microsoft JhengHei', sans-serif;
+            color: white;
+        }
+        #canvas-container {
+            width: 100vw;
+            height: 100vh;
+            display: block;
+            position: absolute;
+            top: 0; left: 0;
+            z-index: 1;
+        }
+        #ui-layer {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 10;
+        }
+        
+        /* 標題區塊 */
+        .header-box {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            background: rgba(0, 0, 0, 0.6);
+            padding: 20px;
+            border-radius: 10px;
+            border-left: 5px solid #4CAF50;
+            backdrop-filter: blur(5px);
+            transition: all 0.3s;
+        }
+        h1 { margin: 0; font-size: 24px; text-shadow: 0 2px 4px rgba(0,0,0,0.5); }
+        p { margin: 5px 0 0 0; color: #ddd; font-size: 14px; max-width: 300px; }
+
+        /* 控制區塊 */
+        .controls-box {
+            position: absolute;
+            bottom: 30px;
+            right: 30px;
+            pointer-events: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+            align-items: flex-end;
+        }
+
+        .toggle-wrapper {
+            display: flex;
+            align-items: center;
+            background: rgba(255, 255, 255, 0.1);
+            padding: 10px 20px;
+            border-radius: 30px;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            backdrop-filter: blur(10px);
+        }
+        .toggle-text { font-weight: bold; font-size: 16px; margin: 0 10px; color: #aaa; transition: 0.3s; }
+        .toggle-text.active { color: white; text-shadow: 0 0 10px currentColor; }
+
+        .switch { position: relative; display: inline-block; width: 60px; height: 34px; }
+        .switch input { opacity: 0; width: 0; height: 0; }
+        .slider {
+            position: absolute; cursor: pointer;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background-color: #4CAF50; transition: .4s; border-radius: 34px;
+        }
+        .slider:before {
+            position: absolute; content: "";
+            height: 26px; width: 26px;
+            left: 4px; bottom: 4px;
+            background-color: white; transition: .4s; border-radius: 50%;
+        }
+        input:checked + .slider { background-color: #FF3333; }
+        input:checked + .slider:before { transform: translateX(26px); }
+
+        button {
+            background: rgba(0, 0, 0, 0.5);
+            color: white;
+            border: 1px solid #777;
+            padding: 8px 16px;
+            border-radius: 20px;
+            cursor: pointer;
+            font-size: 14px;
+            transition: 0.2s;
+        }
+        button:hover { background: white; color: black; }
+        button.active { background: #FFC107; color: black; border-color: #FFC107; }
+
+        /* AI Chat Panel */
+        #ai-panel {
+            position: absolute;
+            top: 100px;
+            left: 20px;
+            width: 350px;
+            height: 60%;
+            background: rgba(20, 20, 30, 0.9);
+            border: 1px solid rgba(100, 200, 255, 0.3);
+            border-radius: 12px;
+            display: flex;
+            flex-direction: column;
+            pointer-events: auto;
+            backdrop-filter: blur(10px);
+            box-shadow: 0 0 20px rgba(0,0,0,0.5);
+            transform: translateX(-120%);
+            transition: transform 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            z-index: 20;
+        }
+        #ai-panel.open { transform: translateX(0); }
+        
+        .ai-header {
+            padding: 15px;
+            background: rgba(255, 255, 255, 0.05);
+            border-bottom: 1px solid rgba(255,255,255,0.1);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .ai-title { font-weight: bold; color: #4db8ff; display: flex; align-items: center; gap: 8px; }
+        .ai-close { cursor: pointer; color: #aaa; font-size: 20px; }
+        
+        #chat-history {
+            flex: 1;
+            overflow-y: auto;
+            padding: 15px;
+            font-size: 14px;
+            line-height: 1.5;
+        }
+        .msg { margin-bottom: 12px; padding: 10px; border-radius: 8px; max-width: 90%; }
+        .msg.user { background: rgba(77, 184, 255, 0.2); align-self: flex-end; margin-left: auto; border-top-right-radius: 2px; }
+        .msg.ai { background: rgba(255, 255, 255, 0.1); align-self: flex-start; margin-right: auto; border-top-left-radius: 2px; }
+        .msg strong { color: #ffaa55; }
+
+        .input-area {
+            padding: 15px;
+            border-top: 1px solid rgba(255,255,255,0.1);
+            display: flex;
+            gap: 10px;
+        }
+        #ai-input {
+            flex: 1;
+            background: rgba(0,0,0,0.3);
+            border: 1px solid #444;
+            color: white;
+            padding: 8px;
+            border-radius: 4px;
+            outline: none;
+        }
+        #btn-send { background: #4db8ff; color: #000; border: none; font-weight: bold; }
+        #btn-send:disabled { background: #555; cursor: not-allowed; }
+
+        #btn-toggle-ai {
+            position: absolute;
+            left: 20px;
+            bottom: 30px;
+            pointer-events: auto;
+            background: linear-gradient(135deg, #4db8ff, #0066cc);
+            border: none;
+            box-shadow: 0 0 15px rgba(77, 184, 255, 0.4);
+            font-size: 16px;
+            font-weight: bold;
+            padding: 12px 24px;
+            border-radius: 30px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            z-index: 15;
+            transition: all 0.3s;
+        }
+        #btn-toggle-ai:hover { transform: scale(1.05); box-shadow: 0 0 25px rgba(77, 184, 255, 0.6); }
+
+        #btn-quick-report {
+            margin: 10px 15px 0 15px;
+            background: rgba(76, 175, 80, 0.2);
+            border: 1px solid #4CAF50;
+            color: #81c784;
+            font-size: 12px;
+            padding: 6px;
+            cursor: pointer;
+        }
+        #btn-quick-report:hover { background: rgba(76, 175, 80, 0.4); }
+
+        .typing-indicator { font-style: italic; color: #888; font-size: 12px; margin-left: 10px; opacity: 0; transition: opacity 0.3s; }
+        .typing-indicator.active { opacity: 1; }
+        
+        /* Markdown formatting for chat */
+        .msg.ai h3 { margin: 5px 0; font-size: 16px; color: #4db8ff; }
+        .msg.ai ul { margin: 5px 0; padding-left: 20px; }
+        .msg.ai li { margin-bottom: 3px; }
+
+        #loading-text {
+            position: absolute;
+            top: 50%; left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: 24px;
+            font-weight: bold;
+            color: #4CAF50;
+            z-index: 5;
+            text-shadow: 0 0 10px black;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="loading-text">正在載入 3D 引擎...</div>
+
+    <div id="canvas-container"></div>
+
+    <div id="ui-layer">
+        <div class="header-box" id="status-panel">
+            <h1 id="status-title">健康狀態 (Healthy)</h1>
+            <p id="status-desc">粒線體呈長條狀，產生穩定的 ATP (金色粒子)。</p>
+        </div>
+
+        <button id="btn-toggle-ai">
+            ✨ 問問 AI 生物學家
+        </button>
+
+        <div id="ai-panel">
+            <div class="ai-header">
+                <span class="ai-title">✨ AI 生物學家</span>
+                <span class="ai-close" id="btn-close-ai">&times;</span>
+            </div>
+            <button id="btn-quick-report">📝 生成當前狀態報告 (AI)</button>
+            <div id="chat-history">
+                <div class="msg ai">你好！我是你的粒線體 AI 導覽員。你可以隨時問我關於畫面上看到的問題，或是切換健康/發炎模式後讓我解釋差異。</div>
+            </div>
+            <div class="typing-indicator" id="typing">AI 正在思考中...</div>
+            <div class="input-area">
+                <input type="text" id="ai-input" placeholder="輸入問題...">
+                <button id="btn-send">送出</button>
+            </div>
+        </div>
+
+        <div class="controls-box">
+            <div class="toggle-wrapper">
+                <span id="txt-healthy" class="toggle-text active" style="color:#4CAF50">健康</span>
+                <label class="switch">
+                    <input type="checkbox" id="inflammation-toggle">
+                    <span class="slider"></span>
+                </label>
+                <span id="txt-inflamed" class="toggle-text">發炎/受損</span>
+            </div>
+            <button id="btn-cut">剖面檢視 (內部結構)</button>
+        </div>
+    </div>
+
+    <!-- Import Three.js -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://cdnjs.cloudflare.com/ajax/libs/three.js/0.160.0/three.module.js",
+                "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+
+    <!-- Markdown Parser -->
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+        // --- 變數 ---
+        let scene, camera, renderer, controls;
+        let mitoGroup, outerMesh, innerMesh, particles;
+        let clock = new THREE.Clock();
+        
+        // 狀態
+        let isInflamed = false;
+        let isClipped = false;
+        let lerpVal = 0; // 0=健康, 1=發炎
+
+        // 幾何資料
+        let originalInnerPos = [];
+        
+        // 剪裁面
+        const clipPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 100); 
+
+        // API Key (由環境自動注入)
+        const apiKey = "AIzaSyCX3VuRFXLhY2Xk6m8Gj5GeH-UaK7St3FU"; 
+
+        init();
+        animate();
+        initAI();
+
+        function init() {
+            const container = document.getElementById('canvas-container');
+            
+            // 1. 場景
+            scene = new THREE.Scene();
+            scene.fog = new THREE.FogExp2(0x111111, 0.02);
+
+            // 2. 相機
+            camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 100);
+            camera.position.set(0, 10, 20);
+
+            // 3. 渲染器
+            try {
+                renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+                renderer.setSize(window.innerWidth, window.innerHeight);
+                renderer.setPixelRatio(window.devicePixelRatio);
+                renderer.localClippingEnabled = true;
+                renderer.shadowMap.enabled = true;
+                container.appendChild(renderer.domElement);
+                document.getElementById('loading-text').style.display = 'none';
+            } catch (e) {
+                document.getElementById('loading-text').textContent = "您的瀏覽器不支援 WebGL。";
+                return;
+            }
+
+            // 4. 控制器
+            controls = new OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            
+            // 5. 燈光
+            const ambient = new THREE.AmbientLight(0x404040, 1.5);
+            scene.add(ambient);
+            
+            const dirLight = new THREE.DirectionalLight(0xffffff, 2);
+            dirLight.position.set(5, 10, 7);
+            scene.add(dirLight);
+
+            const redAlarmLight = new THREE.PointLight(0xff0000, 0, 20);
+            redAlarmLight.position.set(0, 2, 0);
+            redAlarmLight.name = 'AlarmLight';
+            scene.add(redAlarmLight);
+
+            // 6. 建立物體
+            createMito();
+
+            // 7. 事件
+            window.addEventListener('resize', onResize);
+            document.getElementById('inflammation-toggle').addEventListener('change', (e) => {
+                isInflamed = e.target.checked;
+                updateUI();
+            });
+            document.getElementById('btn-cut').addEventListener('click', toggleCut);
+        }
+
+        function createMito() {
+            mitoGroup = new THREE.Group();
+            scene.add(mitoGroup);
+
+            // --- 外膜 ---
+            const outerGeo = new THREE.CapsuleGeometry(3, 8, 4, 16);
+            const outerMat = new THREE.MeshPhysicalMaterial({
+                color: 0xffaa00,
+                metalness: 0.1,
+                roughness: 0.2,
+                transmission: 0.5,
+                thickness: 1,
+                transparent: true,
+                opacity: 0.6,
+                side: THREE.DoubleSide,
+                clippingPlanes: [clipPlane]
+            });
+            outerMesh = new THREE.Mesh(outerGeo, outerMat);
+            outerMesh.rotation.z = Math.PI / 2;
+            mitoGroup.add(outerMesh);
+
+            // --- 內膜 ---
+            const innerGeo = new THREE.CapsuleGeometry(2.5, 7.5, 32, 64);
+            const pos = innerGeo.attributes.position;
+            for(let i=0; i<pos.count; i++){
+                const v = new THREE.Vector3().fromBufferAttribute(pos, i);
+                originalInnerPos.push(v.clone());
+                const fold = Math.sin(v.x * 2) * Math.cos(v.y * 2) * 0.2;
+                v.addScalar(fold);
+                v.multiplyScalar(0.85);
+                pos.setXYZ(i, v.x, v.y, v.z);
+            }
+            innerGeo.computeVertexNormals();
+
+            const innerMat = new THREE.MeshStandardMaterial({
+                color: 0xffd700,
+                emissive: 0xff8800,
+                emissiveIntensity: 0.3,
+                roughness: 0.4,
+                side: THREE.DoubleSide,
+                clippingPlanes: [clipPlane]
+            });
+            innerMesh = new THREE.Mesh(innerGeo, innerMat);
+            innerMesh.rotation.z = Math.PI / 2;
+            mitoGroup.add(innerMesh);
+
+            // --- 粒子 ---
+            const pGeo = new THREE.BufferGeometry();
+            const count = 1000;
+            const pPos = new Float32Array(count * 3);
+            const pVelo = [];
+
+            for(let i=0; i<count; i++) {
+                pPos[i*3] = (Math.random()-0.5) * 8;
+                pPos[i*3+1] = (Math.random()-0.5) * 3;
+                pPos[i*3+2] = (Math.random()-0.5) * 3;
+                pVelo.push({
+                    x: (Math.random() + 0.5) * 0.05,
+                    y: (Math.random()-0.5) * 0.01,
+                    z: (Math.random()-0.5) * 0.01
+                });
+            }
+            pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
+            
+            const pMat = new THREE.PointsMaterial({
+                color: 0xffffaa,
+                size: 0.15,
+                transparent: true,
+                opacity: 0.8,
+                blending: THREE.AdditiveBlending,
+                clippingPlanes: [clipPlane]
+            });
+            particles = new THREE.Points(pGeo, pMat);
+            particles.userData = { velo: pVelo };
+            mitoGroup.add(particles);
+        }
+
+        function toggleCut() {
+            isClipped = !isClipped;
+            const btn = document.getElementById('btn-cut');
+            if(isClipped) {
+                clipPlane.constant = 0.5;
+                btn.classList.add('active');
+            } else {
+                clipPlane.constant = 100;
+                btn.classList.remove('active');
+            }
+        }
+
+        function updateUI() {
+            const panel = document.getElementById('status-panel');
+            const title = document.getElementById('status-title');
+            const desc = document.getElementById('status-desc');
+            const txtH = document.getElementById('txt-healthy');
+            const txtI = document.getElementById('txt-inflamed');
+
+            if(isInflamed) {
+                panel.style.borderLeftColor = "#FF3333";
+                title.textContent = "發炎/受損 (Inflamed)";
+                title.style.color = "#FF5252";
+                desc.textContent = "腫脹球體化，結構崩壞。產生大量紅色活性氧 (ROS)，內部如同燃燒般混亂。";
+                txtH.classList.remove('active');
+                txtH.style.color = "#aaa";
+                txtI.classList.add('active');
+                txtI.style.color = "#FF3333";
+            } else {
+                panel.style.borderLeftColor = "#4CAF50";
+                title.textContent = "健康狀態 (Healthy)";
+                title.style.color = "#4CAF50";
+                desc.textContent = "粒線體呈長條狀，產生穩定的 ATP (金色粒子)。";
+                txtH.classList.add('active');
+                txtH.style.color = "#4CAF50";
+                txtI.classList.remove('active');
+                txtI.style.color = "#aaa";
+            }
+        }
+
+        function onResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const time = clock.getElapsedTime();
+            const target = isInflamed ? 1 : 0;
+            lerpVal += (target - lerpVal) * 0.05;
+
+            if(mitoGroup) {
+                // 1. 形狀變形
+                const sX = 1 - lerpVal * 0.3; 
+                const sYZ = 1 + lerpVal * 0.8;
+                outerMesh.scale.set(sYZ, sYZ, sX);
+                innerMesh.scale.set(sYZ, sYZ, sX);
+
+                // 2. 顏色
+                outerMesh.material.color.lerpColors(new THREE.Color(0xffaa00), new THREE.Color(0xcc0000), lerpVal);
+                outerMesh.material.opacity = 0.6 + lerpVal * 0.3;
+                
+                innerMesh.material.color.lerpColors(new THREE.Color(0xffd700), new THREE.Color(0x330000), lerpVal);
+                innerMesh.material.emissive.lerpColors(new THREE.Color(0xff8800), new THREE.Color(0xff0000), lerpVal);
+                innerMesh.material.emissiveIntensity = 0.3 + lerpVal * 2.0;
+
+                // 3. 內膜
+                const pos = innerMesh.geometry.attributes.position;
+                const v = new THREE.Vector3();
+                for(let i=0; i<pos.count; i++) {
+                    const orig = originalInnerPos[i];
+                    v.copy(orig);
+                    const breathe = Math.sin(time * 2) * 0.05;
+                    const noise = isInflamed ? (Math.random() - 0.5) * 0.3 : 0;
+                    const scale = 1 + breathe + (noise * lerpVal);
+                    v.multiplyScalar(scale);
+                    pos.setXYZ(i, v.x, v.y, v.z);
+                }
+                pos.needsUpdate = true;
+
+                // 4. 粒子
+                const pPos = particles.geometry.attributes.position;
+                const velos = particles.userData.velo;
+                particles.material.color.lerpColors(new THREE.Color(0xffffaa), new THREE.Color(0xff0000), lerpVal);
+                particles.material.size = 0.15 + lerpVal * 0.2;
+
+                for(let i=0; i<pPos.count; i++) {
+                    let x = pPos.array[i*3];
+                    let y = pPos.array[i*3+1];
+                    let z = pPos.array[i*3+2];
+                    let vx = velos[i].x;
+                    let vy = velos[i].y;
+                    let vz = velos[i].z;
+
+                    if(isInflamed) {
+                        x += (Math.random()-0.5) * 0.5;
+                        y += (Math.random()-0.5) * 0.5;
+                        z += (Math.random()-0.5) * 0.5;
+                    } else {
+                        x += vx; y += vy; z += vz;
+                    }
+
+                    if(x > 5) x = -5; if(x < -5) x = 5;
+                    if(y > 3) y = -3; if(y < -3) y = 3;
+                    if(z > 3) z = -3; if(z < -3) z = 3;
+
+                    pPos.array[i*3] = x; pPos.array[i*3+1] = y; pPos.array[i*3+2] = z;
+                }
+                pPos.needsUpdate = true;
+
+                // 5. 警報燈光
+                const alarm = scene.getObjectByName('AlarmLight');
+                if(alarm) alarm.intensity = lerpVal * 10 * (Math.abs(Math.sin(time * 10)));
+
+                mitoGroup.rotation.y = time * 0.1;
+            }
+            controls.update();
+            renderer.render(scene, camera);
+        }
+
+        // --- Gemini AI Integration ---
+        function initAI() {
+            const btnToggle = document.getElementById('btn-toggle-ai');
+            const panel = document.getElementById('ai-panel');
+            const btnClose = document.getElementById('btn-close-ai');
+            const btnSend = document.getElementById('btn-send');
+            const input = document.getElementById('ai-input');
+            const chatHistory = document.getElementById('chat-history');
+            const btnReport = document.getElementById('btn-quick-report');
+            const typing = document.getElementById('typing');
+
+            btnToggle.onclick = () => {
+                panel.classList.add('open');
+                btnToggle.style.opacity = '0';
+                input.focus();
+            };
+            btnClose.onclick = () => {
+                panel.classList.remove('open');
+                btnToggle.style.opacity = '1';
+            };
+
+            const appendMsg = (text, type) => {
+                const div = document.createElement('div');
+                div.className = `msg ${type}`;
+                // 使用 marked 解析 Markdown
+                div.innerHTML = type === 'ai' ? marked.parse(text) : text; 
+                chatHistory.appendChild(div);
+                chatHistory.scrollTop = chatHistory.scrollHeight;
+            };
+
+            const callGemini = async (prompt) => {
+                const stateText = isInflamed ? 
+                    "發炎/受損 (Inflamed)。外觀呈現紅色、腫脹球體狀，內部結構混亂，有大量紅色的活性氧 (ROS) 亂竄，能量產出停滯。" : 
+                    "健康 (Healthy)。外觀呈現橘金色長條膠囊狀，內部結構整齊，有金色的 ATP 粒子平穩流動。";
+
+                const systemPrompt = `
+                你是一個專業的生物學教學 AI，嵌入在一個互動式的 3D 粒線體模型中。
+                
+                **當前 3D 模型的視覺狀態：**
+                ${stateText}
+
+                **你的任務：**
+                1. 根據用戶的問題回答生物學知識。
+                2. **必須** 結合當前的視覺狀態來解釋。例如，如果用戶問「為什麼是紅色的？」，你要解釋這代表發炎和氧化壓力。
+                3. 保持回答簡潔、有趣，適合學生學習。
+                4. 如果用戶要求生成報告，請用條列式列出當前的生理特徵與潛在病理原因。
+                5. 使用繁體中文回答。
+                `;
+
+                typing.classList.add('active');
+                btnSend.disabled = true;
+
+                try {
+                    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            contents: [{
+                                role: "user",
+                                parts: [{ text: prompt }]
+                            }],
+                            systemInstruction: {
+                                parts: [{ text: systemPrompt }]
+                            }
+                        })
+                    });
+
+                    const data = await response.json();
+                    const reply = data.candidates?.[0]?.content?.parts?.[0]?.text || "抱歉，我現在無法連接到大腦...";
+                    appendMsg(reply, 'ai');
+
+                } catch (error) {
+                    console.error(error);
+                    appendMsg("連線錯誤，請稍後再試。", 'ai');
+                } finally {
+                    typing.classList.remove('active');
+                    btnSend.disabled = false;
+                }
+            };
+
+            btnSend.onclick = () => {
+                const txt = input.value.trim();
+                if(!txt) return;
+                appendMsg(txt, 'user');
+                input.value = '';
+                callGemini(txt);
+            };
+
+            input.onkeypress = (e) => {
+                if(e.key === 'Enter') btnSend.click();
+            };
+
+            btnReport.onclick = () => {
+                appendMsg("請幫我生成當前粒線體狀態的病理分析報告。", 'user');
+                callGemini("請根據當前的視覺狀態（健康或發炎），生成一份簡短的生理/病理分析報告。包含：外觀特徵、能量效率、ROS 狀態以及可能的細胞後果。");
+            };
+        }
+    </script>
+</body>
+</html>
